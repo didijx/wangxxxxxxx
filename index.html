@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>配色对比实验室 · 对比度检测与色阶生成</title>
+<style>
+  :root{
+    --bg:#070a09;
+    --panel:#0f1513;
+    --line:#1d2a25;
+    --text:#e6f2ec;
+    --muted:#7d958c;
+    --accent:#34d399;
+    --accent-dim:#0f2b22;
+    --warn:#fbbf24;
+    --bad:#f87171;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(52,211,153,.10), transparent 60%),
+      radial-gradient(700px 400px at 95% 0%, rgba(45,212,191,.06), transparent 60%),
+      var(--bg);
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+    min-height:100vh;
+    display:flex;flex-direction:column;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:22px 20px 40px;flex:1;display:flex;flex-direction:column;width:100%}
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:26px}
+  .back{
+    display:inline-flex;align-items:center;gap:6px;text-decoration:none;
+    color:var(--muted);font-size:13px;border:1px solid var(--line);
+    background:rgba(255,255,255,.02);padding:7px 13px;border-radius:999px;
+    transition:transform .16s ease,color .16s ease,border-color .16s ease;
+  }
+  .back:hover{color:var(--accent);border-color:#2c4a3f}
+  .back:active{transform:scale(.94)}
+  .filetag{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#4c6159;letter-spacing:.06em}
+
+  header.hero{margin-bottom:26px}
+  .eyebrow{font-family:ui-monospace,Menlo,monospace;font-size:11px;letter-spacing:.24em;color:var(--accent);text-transform:uppercase}
+  h1{font-size:clamp(26px,4.4vw,40px);line-height:1.15;margin:10px 0 8px;letter-spacing:-.01em;font-weight:650}
+  h1 em{font-style:normal;color:var(--accent)}
+  .sub{color:var(--muted);font-size:14px;line-height:1.7;max-width:62ch}
+
+  .grid{display:grid;grid-template-columns:340px 1fr;gap:18px;align-items:start}
+  @media(max-width:860px){.grid{grid-template-columns:1fr}}
+
+  .card{
+    background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.012));
+    border:1px solid var(--line);border-radius:16px;padding:18px;
+  }
+  .card h2{font-size:12px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase;margin:0 0 14px;font-weight:600}
+
+  .picker{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+  .picker label{font-size:13px;color:var(--muted);width:52px;flex:none}
+  .swatch{
+    width:40px;height:40px;border-radius:10px;flex:none;border:1px solid rgba(255,255,255,.16);
+    cursor:pointer;position:relative;overflow:hidden;
+  }
+  .swatch input{position:absolute;inset:-8px;width:calc(100% + 16px);height:calc(100% + 16px);border:0;padding:0;cursor:pointer;background:none}
+  .hex{
+    flex:1;min-width:0;background:#0a100e;border:1px solid var(--line);color:var(--text);
+    font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:10px 12px;border-radius:9px;outline:none;
+  }
+  .hex:focus{border-color:#2f5a4a}
+
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+  button{
+    font:inherit;font-size:13px;color:var(--text);background:#131c19;border:1px solid var(--line);
+    padding:9px 14px;border-radius:9px;cursor:pointer;transition:transform .15s ease,border-color .15s,background .15s;
+  }
+  button:hover{border-color:#33584a;background:#16241f}
+  button:active{transform:scale(.95)}
+  button.primary{background:var(--accent);color:#04140d;border-color:var(--accent);font-weight:650}
+  button.primary:hover{background:#4ade9c}
+
+  .ratio-box{margin-top:18px;padding-top:16px;border-top:1px dashed var(--line)}
+  .ratio-num{font-family:ui-monospace,Menlo,monospace;font-size:46px;line-height:1;letter-spacing:-.03em}
+  .ratio-cap{font-size:12px;color:var(--muted);margin-top:6px}
+  .badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+  .badge{font-size:11px;padding:4px 9px;border-radius:6px;border:1px solid var(--line);color:var(--muted);font-family:ui-monospace,Menlo,monospace}
+  .badge.pass{color:#04140d;background:var(--accent);border-color:var(--accent);font-weight:700}
+  .badge.fail{color:var(--bad);border-color:#3a2020;background:#170d0d}
+  .badge.large{color:var(--warn);border-color:#3a2f14;background:#1a1408}
+
+  .preview{
+    border-radius:14px;padding:26px 24px;border:1px solid var(--line);
+    transition:background-color .18s ease,color .18s ease;overflow:hidden;
+  }
+  .preview .pv-title{font-size:22px;font-weight:700;margin:0 0 10px;line-height:1.25}
+  .preview .pv-body{font-size:14px;line-height:1.75;margin:0 0 16px;opacity:.92}
+  .preview .pv-btn{display:inline-block;font-size:13px;font-weight:600;padding:9px 18px;border-radius:8px;border:1.5px solid currentColor;margin-right:8px}
+  .pv-meta{font-family:ui-monospace,Menlo,monospace;font-size:11px;opacity:.6;margin-top:16px;letter-spacing:.04em}
+
+  .scale-wrap{margin-top:22px}
+  .scale-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px;gap:10px}
+  .scale-head h2{font-size:12px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase;margin:0;font-weight:600}
+  .scale-head span{font-size:11px;color:#4c6159;font-family:ui-monospace,Menlo,monospace}
+  .scale{display:grid;grid-template-columns:repeat(10,1fr);gap:6px}
+  @media(max-width:640px){.scale{grid-template-columns:repeat(5,1fr)}}
+  .chip{
+    border:0;border-radius:8px;height:74px;cursor:pointer;position:relative;overflow:hidden;
+    display:flex;flex-direction:column;justify-content:flex-end;padding:6px;font-family:ui-monospace,Menlo,monospace;
+    transition:transform .16s ease;text-align:left;
+  }
+  .chip:hover{transform:translateY(-3px)}
+  .chip:active{transform:scale(.96)}
+  .chip b{font-size:10px;font-weight:700;letter-spacing:.02em}
+  .chip i{font-size:9px;font-style:normal;opacity:.75}
+  .tip{font-size:12px;color:#4c6159;margin-top:10px;line-height:1.6}
+
+  .toast{
+    position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;
+    background:var(--accent);color:#04140d;font-size:13px;font-weight:650;padding:10px 18px;border-radius:99px;
+    transition:opacity .2s,transform .2s;pointer-events:none;z-index:9;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  footer{margin-top:auto;padding-top:34px;border-top:1px solid var(--line);color:#41564f;font-size:12px;line-height:1.8}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span class="filetag">CONTRAST LAB</span>
+    <span class="filetag">零依赖 · 可离线</span>
+  </div>
+
+  <header class="hero">
+    <div class="eyebrow">Accessible Color</div>
+    <h1>配色对比<em>实验室</em></h1>
+    <p class="sub">填两个颜色，立刻得到 WCAG 对比度与 AA / AAA 判定，再基于基准色自动铺出 10 级色阶并标注每级可用性。构图的活配色、检查无障碍、抄色值，都在这一页。</p>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>颜色输入</h2>
+      <div class="picker">
+        <label for="fgHex">文字</label>
+        <div class="swatch" id="fgSwatchWrap"><input type="color" id="fgColor" value="#e6f2ec" aria-label="文字颜色"></div>
+        <input class="hex" id="fgHex" value="#e6f2ec" spellcheck="false" aria-label="文字色值">
+      </div>
+      <div class="picker">
+        <label for="bgHex">背景</label>
+        <div class="swatch" id="bgSwatchWrap"><input type="color" id="bgColor" value="#070a09" aria-label="背景颜色"></div>
+        <input class="hex" id="bgHex" value="#070a09" spellcheck="false" aria-label="背景色值">
+      </div>
+      <div class="row">
+        <button id="swapBtn">⇅ 互换</button>
+        <button id="randomBtn">随机一组</button>
+        <button class="primary" id="copyBtn">复制色值</button>
+      </div>
+
+      <div class="ratio-box">
+        <div class="ratio-num" id="ratioNum">—</div>
+        <div class="ratio-cap">对比度比值（1:1 ~ 21:1）</div>
+        <div class="badges" id="badges"></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="preview" id="preview">
+        <p class="pv-title" id="pvTitle">这里的标题要看得清</p>
+        <p class="pv-body" id="pvBody">正文是最容易被忽略的地方。19 世纪排版师傅就说过：可读性不是审美问题，是礼貌问题。把这段话放到你的真实背景上再检查一遍。</p>
+        <span class="pv-btn">主按钮</span><span class="pv-btn">次按钮</span>
+        <div class="pv-meta" id="pvMeta"></div>
+      </div>
+
+      <div class="scale-wrap">
+        <div class="scale-head">
+          <h2>基于「文字色」的 10 级色阶</h2>
+          <span>点击复制 · 按对比度标注</span>
+        </div>
+        <div class="scale" id="scale"></div>
+        <p class="tip">判定口径：AA 正文需 ≥ 4.5，AAA 正文需 ≥ 7；18pt 以上或 14pt 加粗的大字，AA 只需 ≥ 3、AAA ≥ 4.5。</p>
+      </div>
+    </section>
+  </div>
+
+  <footer>
+    单文件 · 零依赖 · 可离线运行。对比度按 WCAG 2.1 相对亮度公式计算，结果与主流检测工具一致。
+  </footer>
+</div>
+<div class="toast" id="toast">已复制</div>
+
+<script>
+(function(){
+  "use strict";
+  var fgColor=document.getElementById('fgColor'), bgColor=document.getElementById('bgColor');
+  var fgHex=document.getElementById('fgHex'), bgHex=document.getElementById('bgHex');
+  var ratioNum=document.getElementById('ratioNum'), badges=document.getElementById('badges');
+  var preview=document.getElementById('preview'), pvMeta=document.getElementById('pvMeta');
+  var scaleEl=document.getElementById('scale'), toast=document.getElementById('toast');
+  var state={fg:'#e6f2ec', bg:'#070a09'};
+
+  function norm(v){
+    v=String(v||'').trim().replace(/^#/,'');
+    if(/^[0-9a-fA-F]{3}$/.test(v)) v=v[0]+v[0]+v[1]+v[1]+v[2]+v[2];
+    if(!/^[0-9a-fA-F]{6}$/.test(v)) return null;
+    return '#'+v.toLowerCase();
+  }
+  function toRgb(hex){
+    var n=parseInt(hex.slice(1),16);
+    return {r:(n>>16)&255,g:(n>>8)&255,b:n&255};
+  }
+  function toHex(r,g,b){
+    function h(x){x=Math.max(0,Math.min(255,Math.round(x)));return ('0'+x.toString(16)).slice(-2);}
+    return '#'+h(r)+h(g)+h(b);
+  }
+  function lum(hex){
+    var c=toRgb(hex), a=[c.r,c.g,c.b].map(function(v){
+      v/=255;
+      return v<=0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055,2.4);
+    });
+    return 0.2126*a[0]+0.7152*a[1]+0.0722*a[2];
+  }
+  function contrast(a,b){
+    var l1=lum(a), l2=lum(b);
+    if(l1<l2){var t=l1;l1=l2;l2=t;}
+    return (l1+0.05)/(l2+0.05);
+  }
+  function mix(hex, target, amount){
+    var c=toRgb(hex), t=toRgb(target);
+    return toHex(c.r+(t.r-c.r)*amount, c.g+(t.g-c.g)*amount, c.b+(t.b-c.b)*amount);
+  }
+  function showToast(msg){
+    toast.textContent=msg; toast.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t=setTimeout(function(){toast.classList.remove('show');},1300);
+  }
+  function copy(text,msg){
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){showToast(msg||('已复制 '+text));},fallback);
+    } else fallback();
+    function fallback(){
+      var ta=document.createElement('textarea');
+      ta.value=text; ta.style.position='fixed'; ta.style.opacity='0';
+      document.body.appendChild(ta); ta.select();
+      try{document.execCommand('copy'); showToast(msg||('已复制 '+text));}catch(e){showToast('复制失败');}
+      document.body.removeChild(ta);
+    }
+  }
+
+  function buildScale(base){
+    // 从亮到暗：先与白混合，再与黑混合
+    var steps=[];
+    for(var i=0;i<5;i++) steps.push(mix(base,'#ffffff',0.86-i*0.19));
+    for(var j=0;j<5;j++) steps.push(mix(base,'#000000',0.10+j*0.19));
+    return steps;
+  }
+
+  function render(){
+    var fg=state.fg, bg=state.bg;
+    preview.style.background=bg;
+    preview.style.color=fg;
+    var r=contrast(fg,bg);
+    ratioNum.textContent=r.toFixed(2)+':1';
+    ratioNum.style.color = r>=4.5 ? '#34d399' : (r>=3 ? '#fbbf24' : '#f87171');
+
+    var html='';
+    function badge(label,test){
+      html+='<span class="badge '+(test?'pass':'fail')+'">'+label+' '+(test?'通过':'未通过')+'</span>';
+    }
+    badge('AA 正文 4.5', r>=4.5);
+    badge('AAA 正文 7', r>=7);
+    html+='<span class="badge '+(r>=3?'pass':'fail')+'">AA 大字 3 '+(r>=3?'通过':'未通过')+'</span>';
+    html+='<span class="badge '+(r>=4.5?'pass':'fail')+'">AAA 大字 4.5 '+(r>=4.5?'通过':'未通过')+'</span>';
+    badges.innerHTML=html;
+
+    pvMeta.textContent='TEXT '+fg.toUpperCase()+'  ·  BG '+bg.toUpperCase()+'  ·  RATIO '+r.toFixed(2);
+
+    var items=buildScale(fg), out='';
+    items.forEach(function(c){
+      var cr=contrast(c,bg);
+      var tag = cr>=7 ? 'AAA' : (cr>=4.5 ? 'AA' : (cr>=3 ? '大字' : '—'));
+      var textColor = lum(c)>0.4 ? '#101614' : '#f2f8f5';
+      out+='<button class="chip" data-hex="'+c+'" style="background:'+c+';color:'+textColor+'">'+
+           '<i>'+cr.toFixed(2)+'</i><b>'+tag+'</b></button>';
+    });
+    scaleEl.innerHTML=out;
+
+    fgHex.value=fg; bgHex.value=bg;
+    fgColor.value=fg; bgColor.value=bg;
+    document.getElementById('fgSwatchWrap').style.background=fg;
+    document.getElementById('bgSwatchWrap').style.background=bg;
+  }
+
+  function setFg(v){var n=norm(v); if(n){state.fg=n; render();}}
+  function setBg(v){var n=norm(v); if(n){state.bg=n; render();}}
+
+  fgColor.addEventListener('input',function(){setFg(this.value);});
+  bgColor.addEventListener('input',function(){setBg(this.value);});
+  fgHex.addEventListener('input',function(){var n=norm(this.value); if(n){state.fg=n; render();}});
+  bgHex.addEventListener('input',function(){var n=norm(this.value); if(n){state.bg=n; render();}});
+  fgHex.addEventListener('blur',function(){render();});
+  bgHex.addEventListener('blur',function(){render();});
+
+  document.getElementById('swapBtn').addEventListener('click',function(){
+    var t=state.fg; state.fg=state.bg; state.bg=t; render();
+  });
+  document.getElementById('randomBtn').addEventListener('click',function(){
+    function rnd(){return '#'+Math.floor(Math.random()*0xffffff).toString(16).padStart(6,'0');}
+    state.fg=rnd(); state.bg=rnd(); render();
+  });
+  document.getElementById('copyBtn').addEventListener('click',function(){
+    copy('文字 '+state.fg+' / 背景 '+state.bg+' / 对比度 '+contrast(state.fg,state.bg).toFixed(2)+':1');
+  });
+  scaleEl.addEventListener('click',function(e){
+    var chip=e.target.closest('.chip');
+    if(!chip) return;
+    var hex=chip.getAttribute('data-hex');
+    if(e.shiftKey){state.bg=hex;} else if(e.altKey){state.fg=hex;} else {state.fg=hex;}
+    copy(hex, '已复制 '+hex+(e.shiftKey?' 并设为背景':(e.altKey?'':' 并设为文字')));
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
